@@ -165,6 +165,7 @@ while IFS= read -r -d '' f; do
     LC_ALL=C grep -aqE -- "$PRIVATE_KEY" "$C" 2>/dev/null; rc=$?
     [ $rc -gt 1 ] && { report "$f" "could not scan content"; continue; }
     [ $rc -eq 0 ] && report "$f (binary file)" "private key — value not shown"
+    [ $placeholder -eq 1 ] && report "$f" "binary example configuration"
     continue
   fi
 

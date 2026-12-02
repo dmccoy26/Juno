@@ -1,0 +1,22 @@
+# Owner-approved December 2, 2026. Exact synthetic credential fixtures only.
+# Private keys and non-empty examples remain blocked even for these paths.
+# Synthetic local API, OAuth or vault verification values; no production credential.
+secret:backend/tests/test_integrations.py
+# Synthetic local API, OAuth or vault verification values; no production credential.
+secret:backend/tests/test_operations.py
+# Synthetic local API, OAuth or vault verification values; no production credential.
+secret:backend/tests/test_providers.py
+# Synthetic local API, OAuth or vault verification values; no production credential.
+secret:backend/tests/test_routine_bridge.py
+# Synthetic local API, OAuth or vault verification values; no production credential.
+secret:backend/tests/test_taskdock_api.py
+# Synthetic local API, OAuth or vault verification values; no production credential.
+secret:scripts/verify_calendar_refresh.py
+# Synthetic local API, OAuth or vault verification values; no production credential.
+secret:scripts/verify_connections_bridge.py
+# Synthetic local API, OAuth or vault verification values; no production credential.
+secret:scripts/verify_connections_native.py
+# Synthetic local API, OAuth or vault verification values; no production credential.
+secret:scripts/verify_installer.py
+# Synthetic local API, OAuth or vault verification values; no production credential.
+secret:scripts/verify_offline_client.py
