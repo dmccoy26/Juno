@@ -43,3 +43,11 @@ The development work-host copy at `~/Applications/Juno.app` and the standard pac
 Latest installed standard copy: `/Applications/Juno.app`, verified preview.20/build 20 on November 4. Includes the approved header logo and matching native icon, labeled TaskDock connection inputs and Today refresh-on-return. See [preview.20 setup](docs/PREVIEW-21-SETUP.md); older installed-copy notes above are historical.
 
 Source candidate: [evidence-linked operational planning](docs/OPERATIONAL-EVIDENCE.md), [Mission 13 status/dependencies](docs/missions/2026-11-04-13-operational-evidence.md). The installed preview.21 is unchanged; this source work adds schema 0013 for a future reviewed release.
+
+## Development
+
+The source CLI is available with `scripts/juno --help`; see [CLI commands and security boundaries](docs/CLI.md). It reads an already running service and requires explicit credentials. It does not start or install Juno. Current installed-release evidence remains in [Build status](docs/BUILD-STATUS.md).
+
+Standing rules apply only to this Juno subtree; see [AGENTS.md](AGENTS.md). Run `bash scripts/check-source-only.sh --all` for the scoped source audit.
+
+After cloning, the standard hook setup would be `git config core.hooksPath scripts/hooks` in a standalone Juno repository. **This checkout is part of a multi-project Git repository**, so do not run that command here: Git configuration affects every sibling project. The provided Juno-only hook is not installed globally. CI runs the scoped source check and the isolated CLI tests on Juno changes. Review how to chain hooks before enabling one for the enclosing repository.

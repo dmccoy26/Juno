@@ -1,0 +1,4 @@
+#!/bin/sh
+# Source-checkout launcher; does not install packages or start the service.
+JUNO_SOURCE_ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd) || exit 1
+PYTHONPATH="$JUNO_SOURCE_ROOT/backend/src${PYTHONPATH:+:$PYTHONPATH}" exec python3 -m juno.cli "$@"

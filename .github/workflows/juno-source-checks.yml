@@ -1,0 +1,24 @@
+name: Juno source checks
+on:
+  push:
+    paths: ['Juno/**', '.github/workflows/juno-source-checks.yml']
+  pull_request:
+    paths: ['Juno/**', '.github/workflows/juno-source-checks.yml']
+permissions:
+  contents: read
+jobs:
+  source-only:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash Juno/scripts/check-source-only.sh --all
+  cli-test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test isolated CLI without providers or services
+        working-directory: Juno
+        run: PYTHONPATH=backend/src python3 -m unittest discover -s backend/tests -p test_cli.py -v

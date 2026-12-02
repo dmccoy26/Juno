@@ -17,6 +17,7 @@ dependencies = [
 test = ["httpx>=0.28,<1"]
 
 [project.scripts]
+juno = "juno.cli:main"
 juno-admin = "juno.admin:main"
 
 [tool.setuptools.packages.find]
