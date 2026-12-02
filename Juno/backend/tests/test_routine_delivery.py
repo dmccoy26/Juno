@@ -193,6 +193,119 @@ class RoutineDeliveryTests(MemoryTests):
             retain_rule(session,routine,'edited');session.commit()
         self.assertEqual(release_deferred(self.factory,owner,identity,end),1)
         self.assertEqual([row.status for row in self.rows(identity)],['completed','planned','deferred'])
+    def test_late_completion_holds_today_and_releases_next_scheduled_day(self):
+        identity,scope=self.routine(missed_policy='latest');owner=self.actor.owner_id
+        plan_due(self.factory,owner,identity,self.at)
+        today=self.at+timedelta(days=1)
+        plan_due(self.factory,owner,identity,today)
+        rows=self.rows(identity)
+        with self.factory() as session:
+            prior=session.get(Occurrence,rows[0].id);prior.status='completed';prior.updated_at=today;session.commit()
+        self.assertEqual(release_deferred(self.factory,owner,identity,today),0)
+        self.assertEqual(self.rows(identity)[1].status,'deferred')
+        self.assertIn('covers this occurrence',self.rows(identity)[1].reason)
+        tomorrow=today+timedelta(days=1)
+        plan_due(self.factory,owner,identity,tomorrow)
+        self.assertEqual(release_deferred(self.factory,owner,identity,tomorrow),1)
+        self.assertEqual([r.status for r in self.rows(identity)],['completed','skipped','planned'])
+
+    def test_late_completion_before_planning_also_holds_today(self):
+        identity,scope=self.routine(missed_policy='latest');owner=self.actor.owner_id
+        plan_due(self.factory,owner,identity,self.at)
+        today=self.at+timedelta(days=1)
+        with self.factory() as session:
+            prior=session.get(Occurrence,self.rows(identity)[0].id);prior.status='completed';prior.updated_at=today;session.commit()
+        plan_due(self.factory,owner,identity,today)
+        self.assertEqual(self.rows(identity)[1].status,'deferred')
+        self.assertEqual(release_deferred(self.factory,owner,identity,today),0)
+
+    def test_completion_observed_on_previous_day_does_not_hold_new_work(self):
+        identity,scope=self.routine(missed_policy='latest');owner=self.actor.owner_id
+        plan_due(self.factory,owner,identity,self.at)
+        with self.factory() as session:
+            prior=session.get(Occurrence,self.rows(identity)[0].id);prior.status='completed';prior.updated_at=self.at;session.commit()
+        plan_due(self.factory,owner,identity,self.at+timedelta(days=1))
+        self.assertEqual(self.rows(identity)[1].status,'planned')
+
+    def test_held_weekly_catchup_does_not_appear_on_unscheduled_next_day(self):
+        identity,scope=self.routine(missed_policy='latest');owner=self.actor.owner_id
+        with self.factory() as session:
+            routine=session.get(RecurringRoutine,identity)
+            routine.definition={**routine.definition,'frequency':'weekly','weekdays':[0]}
+            retain_rule(session,routine,'weekly_schedule');session.commit()
+        plan_due(self.factory,owner,identity,self.at)
+        next_monday=self.at+timedelta(days=7)
+        plan_due(self.factory,owner,identity,next_monday)
+        with self.factory() as session:
+            prior=session.get(Occurrence,self.rows(identity)[0].id)
+            prior.status='completed';prior.updated_at=next_monday;session.commit()
+        self.assertEqual(release_deferred(self.factory,owner,identity,next_monday),0)
+        tuesday=next_monday+timedelta(days=1)
+        plan_due(self.factory,owner,identity,tuesday)
+        self.assertEqual(release_deferred(self.factory,owner,identity,tuesday),0)
+        self.assertEqual(self.rows(identity)[1].status,'deferred')
+        following=next_monday+timedelta(days=7)
+        plan_due(self.factory,owner,identity,following)
+        self.assertEqual(release_deferred(self.factory,owner,identity,following),1)
+        self.assertEqual([r.status for r in self.rows(identity)],['completed','skipped','planned'])
+
+    def test_missed_weekly_day_is_held_when_app_returns_after_completion(self):
+        identity,scope=self.routine(missed_policy='latest');owner=self.actor.owner_id
+        with self.factory() as session:
+            routine=session.get(RecurringRoutine,identity)
+            routine.definition={**routine.definition,'frequency':'weekly','weekdays':[0]}
+            retain_rule(session,routine,'weekly_schedule');session.commit()
+        plan_due(self.factory,owner,identity,self.at)
+        tuesday=self.at+timedelta(days=8)
+        with self.factory() as session:
+            prior=session.get(Occurrence,self.rows(identity)[0].id)
+            prior.status='completed';prior.updated_at=tuesday;session.commit()
+        plan_due(self.factory,owner,identity,tuesday)
+        self.assertEqual(self.rows(identity)[1].local_date,date(2030,1,14))
+        self.assertEqual(self.rows(identity)[1].status,'deferred')
+        self.assertEqual(release_deferred(self.factory,owner,identity,tuesday),0)
+
+    def test_completed_daily_weekly_monthly_and_annual_wait_for_next_due_time(self):
+        from juno.recurring import creation_at
+        variants=[
+            ('weekday',{'frequency':'weekly','weekdays':[0,1,2,3,4]},date(2030,1,8)),
+            ('weekly',{'frequency':'weekly','weekdays':[0]},date(2030,1,14)),
+            ('monthly',{'frequency':'monthly','month_day':7},date(2030,2,7)),
+            ('annual',{'frequency':'monthly','month_day':7,'interval':12},date(2031,1,7)),
+        ]
+        for label,fields,next_day in variants:
+            with self.subTest(cadence=label):
+                identity,scope=self.routine();owner=self.actor.owner_id
+                with self.factory() as session:
+                    routine=session.get(RecurringRoutine,identity)
+                    routine.definition={**routine.definition,**fields}
+                    rule=RoutineInput.model_validate(routine.definition)
+                    retain_rule(session,routine,'cadence_fixture');session.commit()
+                first_due=creation_at(rule,rule.start_date)
+                next_due=creation_at(rule,next_day)
+                plan_due(self.factory,owner,identity,first_due-timedelta(seconds=1))
+                self.assertEqual(self.rows(identity),[])
+                plan_due(self.factory,owner,identity,first_due)
+                remote=FakeRemote(scope);first=self.rows(identity)[0]
+                self.assertEqual(deliver(self.factory,owner,first.id,remote,first_due),'created')
+                remote.records[remote.key(scope,identity,first.period_key)]['completed']=True
+                self.assertEqual(deliver(self.factory,owner,first.id,remote,first_due+timedelta(minutes=1)),'completed')
+                for tick in [first_due+timedelta(minutes=2),next_due-timedelta(seconds=1)]:
+                    plan_due(self.factory,owner,identity,tick)
+                    release_deferred(self.factory,owner,identity,tick)
+                    self.assertEqual(deliver(self.factory,owner,first.id,remote,tick),'completed')
+                    self.assertEqual(len(self.rows(identity)),1)
+                    self.assertEqual(remote.calls,1)
+                for _ in range(3):
+                    plan_due(self.factory,owner,identity,next_due)
+                    release_deferred(self.factory,owner,identity,next_due)
+                    second=self.rows(identity)[1]
+                    self.assertEqual(deliver(self.factory,owner,second.id,remote,next_due),'created')
+                self.assertEqual(remote.calls,2)
+                self.assertEqual(len(self.rows(identity)),2)
+                self.assertEqual(self.rows(identity)[0].status,'completed')
+                self.assertEqual(self.rows(identity)[1].local_date,next_day)
+
     def test_monthly_rule_edit_keeps_existing_period_identity(self):
         # Build monthly explicitly to avoid passing frequency twice.
         identity,scope=self.routine();owner=self.actor.owner_id

@@ -89,6 +89,33 @@ class ReaderTests(unittest.TestCase):
             with patch.object(reader,'_get',return_value=bad),self.assertRaises(IntegrationError):
                 reader.issue_snapshot('fictional',[],links,[])
 
+    def test_administrative_closure_context_is_not_authority_or_verified_repair(self):
+        import copy
+        feed=copy.deepcopy(FEED);row=feed['rows'][0]
+        row.update(issue_state='resolved',verification_state='not_required',decision_authority='Assessment reported by Fictional Support')
+        clean,_=beacon_feed(feed)
+        self.assertEqual(clean[0]['decision_authority'],'unknown')
+        self.assertEqual(clean[0]['decision_context'],'Assessment reported by Fictional Support')
+        self.assertEqual(clean[0]['verification_state'],'not_required')
+        self.assertNotIn('verification_record',clean[0])
+        reader=BeaconReader('http://127.0.0.1:12108','synthetic-key')
+        issue={**row,'issue_id':'11111111-1111-4111-8111-111111111111','asset_id':'17','record_version':'2',
+               'instance_id':'fictional','title':'Administrative assessment','evidence':'Recorded administrative context',
+               'observed_at':'2026-11-25T12:00:00+00:00','updated_at':'2026-11-25T12:00:00+00:00','verification_record':None}
+        retained={'operational_contract_version':'1','instance_id':'fictional','complete':True,'includes_resolved':True,
+                  'total':1,'generated_at':'2026-11-25T12:00:00+00:00','rows':[issue]}
+        with patch.object(reader,'_get',return_value=retained):
+            rows,count,_=reader.issue_snapshot('fictional',[],[],[])
+        self.assertEqual(count,1);self.assertEqual(rows[0]['verification_state'],'not_required')
+        self.assertEqual(rows[0]['decision_authority'],'unknown');self.assertNotIn('verification_record',rows[0])
+        row['verification_record']={'method':'unverified claim'}
+        with self.assertRaises(IntegrationError):beacon_feed(feed)
+        del row['verification_record']
+        row['issue_state']='open'
+        with self.assertRaises(IntegrationError):beacon_feed(feed)
+        row['issue_state']='resolved';row['verification_state']='made_up'
+        with self.assertRaises(IntegrationError):beacon_feed(feed)
+
     def test_beacon_transport_fixed_get_no_redirect_and_sanitized_errors(self):
         calls=[]
         class Handler(BaseHTTPRequestHandler):

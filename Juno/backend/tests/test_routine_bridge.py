@@ -152,3 +152,29 @@ class RoutineBridgeTests(MemoryTests):
         from contextlib import closing
         with closing(connect(str(Path(self.tmp.name)/'tasks.db'))) as db:
             self.assertEqual(db.execute('select count(*) from workspace_native').fetchone()[0],1)
+
+    def test_chat_confirmation_closes_managed_task_over_real_http_without_catchup(self):
+        from datetime import date,time
+        from zoneinfo import ZoneInfo
+        self.connect()
+        today=datetime.now(ZoneInfo('America/Chicago')).date()
+        friday=today-timedelta(days=today.weekday()+3)
+        result=self.client.post('/v1/recurring',json={'request_id':str(uuid4()),'title':'Review and email program-chair updates · HTTP fixture',
+            'frequency':'weekly','weekdays':[4],'start_date':str(friday),'end_date':str(friday+timedelta(days=21)),'creation_time':'00:00'})
+        self.assertEqual(result.status_code,201,result.text);routine=self.approve(result.json())
+        with self.factory() as session:
+            session.get(RecurringRoutine,routine['id']).activated_at=datetime.combine(friday,time.min,ZoneInfo('America/Chicago'));session.commit()
+        self.at=datetime.now(timezone.utc)+timedelta(seconds=2)
+        first=self.tick();self.assertEqual(first.status_code,200,first.text)
+        permission=self.remote.post('/workspace/integrations/juno/writes/grants/'+self.grant['grant_id']+'/chair-completion',json={'approved':True,'routine_ids':[routine['id']]})
+        self.assertEqual(permission.status_code,200,permission.text)
+        conversation=self.client.post('/v1/conversations',json={'title':'Synthetic sent confirmation'}).json()['id']
+        for _ in range(2):
+            reply=self.client.post('/v1/conversations/'+conversation+'/messages',json={'text':"I sent last week's chair emails",'request_id':str(uuid4())})
+            self.assertEqual(reply.status_code,200,reply.text)
+            tick=self.tick();self.assertEqual(tick.status_code,200,tick.text)
+        tasks=self.remote.get('/workspace/tasks').json()['items']
+        self.assertEqual(len(tasks),1);self.assertEqual(tasks[0]['behavior'],'completed')
+        with self.factory() as session:
+            rows=session.scalars(select(RoutineOccurrenceRecord).where(RoutineOccurrenceRecord.routine_id==routine['id'])).all()
+            self.assertEqual(len(rows),1);self.assertEqual(rows[0].status,'completed')

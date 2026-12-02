@@ -54,15 +54,21 @@ def build(output):
     copy_source(ROOT/'backend/migrations', code/'backend/migrations')
     shutil.copy2(ROOT/'backend/alembic.ini', code/'backend/alembic.ini')
     (code/'scripts').mkdir()
-    for name in ('desktop_service.py', 'dev_database.py'):
+    for name in ('desktop_service.py', 'dev_database.py', 'juno'):
         shutil.copy2(ROOT/'scripts'/name, code/'scripts'/name)
+    shutil.copy2(ROOT/'backend/pyproject.toml', code/'backend/pyproject.toml')
+    cli_link = work/'payload/usr/local/bin/juno'
+    cli_link.parent.mkdir(parents=True)
+    cli_link.symlink_to('/Applications/Juno.app/Contents/Resources/app/scripts/juno')
     runtime = resources/'runtime'
     runtime.mkdir()
     runtime_key = hashlib.sha256((ROOT/'packaging/runtimes-arm64.json').read_bytes() + (ROOT/'backend/requirements.lock').read_bytes()).hexdigest()[:16]
     prepared = cache/('prepared-' + runtime_key)
     if prepared.exists():
         for item in prepared.iterdir():
-            copy_source(item, runtime/item.name)
+            if item.name == ".DS_Store": continue
+            if item.is_dir(): copy_source(item, runtime/item.name)
+            else: shutil.copy2(item, runtime/item.name)
     else:
         with tarfile.open(cache/'cpython-3.14.10-arm64.tar.gz') as archive:
             archive.extractall(runtime, filter='data')
@@ -107,7 +113,7 @@ def build(output):
         'Includes its own Python and PostgreSQL. No Homebrew or checkout required.\n'
         'Data: ~/Library/Application Support/Juno (local to each Mac).\n'
         'Local model chat and guided check-ins. Read-only TaskDock, encrypted shared-host pairing, offline memory/diary edits and reconnection sync.\n'
-        'Ad hoc signed; not Developer ID signed or notarized.\n')
+        'Locally certificate-signed; not Developer ID signed or notarized.\n')
     # No developer bytecode, private configuration, database, or external links.
     for path in list(app.rglob('__pycache__')):
         if path.is_dir(): shutil.rmtree(path)
@@ -131,12 +137,16 @@ def build(output):
             if magic in macho:
                 run('codesign', '--force', '--sign', '-', path,
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    run('codesign', '--force', '--deep', '--sign', '-', app)
+    from sign_app import sign
+    sign(app)
     run('codesign', '--verify', '--deep', '--strict', app)
     installer = work/'installer-scripts'; installer.mkdir()
     preinstall = installer/'preinstall'
     preinstall.write_text('#!/bin/sh\nif /usr/bin/pgrep -x Juno >/dev/null; then\n'
-                         '  echo "Quit Juno before installing this update." >&2\n  exit 1\nfi\nexit 0\n')
+                         '  echo "Quit Juno before installing this update." >&2\n  exit 1\nfi\n'
+                         'if [ -e /usr/local/bin/juno ] || [ -L /usr/local/bin/juno ]; then\n'
+                         '  if [ "$(/usr/bin/readlink /usr/local/bin/juno)" != "/Applications/Juno.app/Contents/Resources/app/scripts/juno" ]; then\n'
+                         '    echo "An existing /usr/local/bin/juno needs review; it was not replaced." >&2\n    exit 1\n  fi\nfi\nexit 0\n')
     preinstall.chmod(0o755)
     components = work/'components.plist'
     run('pkgbuild', '--analyze', '--root', work/'payload', components)
@@ -163,7 +173,7 @@ def build(output):
 <p>Installs a standalone application at <b>/Applications/Juno.app</b>, including Python and PostgreSQL. No Homebrew, developer tools, source checkout, or internet downloads are needed at first launch.</p>
 <p><b>Quit Juno before installing.</b> Open the installed app as your normal user. Your memories are kept separately in your own Library/Application Support/Juno folder.</p>
 <p>This preview supports persistent chat through a local LM Studio server, guided daily check-ins and memory review/editing/deletion. Model weights are not bundled; chat needs a local model server. The check-in works without one. This Mac can host Juno over encrypted local-network access. A paired laptop keeps an offline copy and queues memory/diary edits for synchronization. The host must remain awake with Juno open. Standalone data is not automatically merged when pairing.</p>
-<p>Apple Silicon; macOS 13.5 or later. Intended first laptop: M5 Air running macOS 26.5. This internal preview is not Developer ID signed or notarized; follow your institution's normal software approval process.</p></body></html>''')
+<p>Apple Silicon; macOS 13.5 or later. Intended first laptop: M5 Air running macOS 26.5. This locally signed internal preview is not Developer ID signed or notarized; follow your institution's normal software approval process.</p></body></html>''')
     output.mkdir(parents=True, exist_ok=True)
     package = output/f'Juno-{VERSION}-macOS-arm64.pkg'
     run('productbuild', '--distribution', work/'Distribution.xml', '--package-path', work,

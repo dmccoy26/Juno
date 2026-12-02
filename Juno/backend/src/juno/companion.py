@@ -364,10 +364,12 @@ def install(app, db, device, lock_owner, model_factory=LocalModel):
             raise HTTPException(409, 'Start a separate conversation for this mode. Private and Meeting-mode contexts cannot be mixed. Use Juno 0.2 or later on both Macs for separate mode-specific conversations.')
         connection = session.get(ModelConnection, actor.owner_id)
         memory_intent = memory_request(value.text) is not None
+        from .chair_send import sent_request, queue as queue_chair_sent
+        chair_sent = sent_request(value.text, now().astimezone(ZoneInfo('America/Chicago')).date())
         from .staff_absence import absence_request, apply_absence
         from .schedules import state_view as schedules_view
         absence = absence_request(value.text, schedules_view(session, actor.owner_id)['people'], now().astimezone(ZoneInfo('America/Chicago')).date())
-        if connection is None and not memory_intent and absence is None: raise HTTPException(503, 'Choose a local model in Model connection before chatting. Your draft has not been sent.')
+        if connection is None and not memory_intent and absence is None and chair_sent is None: raise HTTPException(503, 'Choose a local model in Model connection before chatting. Your draft has not been sent.')
         base_url, model = (connection.base_url, connection.model) if connection else ('', 'Juno memory review')
         if memory_intent: model = 'Juno memory review'
         if absence is not None: model = 'Juno staffing schedules'
@@ -386,6 +388,15 @@ def install(app, db, device, lock_owner, model_factory=LocalModel):
         if existing: history = [r for r in history if r.request_id != request_id]
         if value.meeting_mode:
             history = [r for r in history if r.role != 'assistant' or r.meeting_mode]
+        if chair_sent is not None:
+            if answer is None:
+                session.add(Message(conversation_id=identity, role='user', text=value.text, request_id=request_id, status='complete', meeting_mode=value.meeting_mode))
+                answer=Message(conversation_id=identity, role='assistant', text='', request_id=request_id, status='complete', meeting_mode=value.meeting_mode)
+                session.add(answer);session.flush()
+            answer.text=queue_chair_sent(session,actor.owner_id,chair_sent,value.text,answer.id)
+            answer.status='complete';answer.model_name='Juno chair-email confirmation' if answer.text.startswith('Recorded the chair emails as sent for the week of ') else 'Juno chair-email clarification'
+            commit(session)
+            return message_view(answer)
         if absence is not None:
             result = apply_absence(session, actor.owner_id, absence, value.text, history)
             if answer is None:

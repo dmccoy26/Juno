@@ -100,8 +100,18 @@ enum ConnectionSecrets {
     static func query(_ service: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: vaultService(service), kSecAttrAccount as String: "connections-v1"]
     }
+    private static func canonicalAccount(_ service: String, _ account: String) -> String {
+        guard service.hasSuffix(".beacon") || service.hasSuffix(".taskdock") || service.hasSuffix(".sharedHost"),
+              var url = URLComponents(string: account), ["http", "https"].contains(url.scheme ?? ""),
+              url.host != nil, url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else { return account }
+        // Normalize only the server root and the known Beacon issue-read account.
+        // Managed-write paths and provider scopes keep their exact identities.
+        if url.path == "/" { url.path = "" }
+        else if service.hasSuffix(".beacon") && url.path == "//retained-issues" { url.path = "/retained-issues" }
+        return url.string ?? account
+    }
     private static func entryKey(_ service: String, _ account: String) throws -> String {
-        try JSONEncoder().encode([service, account]).base64EncodedString()
+        try JSONEncoder().encode([service, canonicalAccount(service, account)]).base64EncodedString()
     }
     private static func load(_ service: String) throws -> Envelope {
         let name = vaultService(service)
@@ -138,6 +148,17 @@ enum ConnectionSecrets {
         lock.lock(); defer { lock.unlock() }
         var value = try load(service); let key = try entryKey(service, account)
         if value.migrated.contains(key) { return value.entries[key] }
+        let aliases = try value.migrated.filter { encoded in
+            guard let raw = Data(base64Encoded: encoded), let pair = try? JSONDecoder().decode([String].self, from: raw), pair.count == 2, pair[0] == service else { return false }
+            return try entryKey(service, pair[1]) == key
+        }
+        if !aliases.isEmpty {
+            let values = aliases.map { value.entries[$0] }
+            guard values.allSatisfy({ $0 == values[0] }) else { throw APIProblem(message: "Conflicting saved credentials for this connection. Review it in Sources; existing keys were retained.", status: 0) }
+            value.entries[key] = values[0]; value.migrated.insert(key)
+            try persist(value, service: service)
+            return values[0]
+        }
         let data = try legacy()
         value.entries[key] = data; value.migrated.insert(key)
         try persist(value, service: service)

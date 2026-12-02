@@ -46,7 +46,7 @@ Source candidate: [evidence-linked operational planning](docs/OPERATIONAL-EVIDEN
 
 ## Development
 
-The source CLI is available with `scripts/juno --help`; see [CLI commands and security boundaries](docs/CLI.md). It reads an already running service and requires explicit credentials. It does not start or install Juno. Current installed-release evidence remains in [Build status](docs/BUILD-STATUS.md).
+The CLI is available with `scripts/juno --help`; the packaged launcher is `/usr/local/bin/juno`. See [CLI commands and security boundaries](docs/CLI.md). On the work Mac it uses the running native host's private same-user socket without exporting credentials. Explicit connection files remain optional for other authorized services. It does not start or install Juno. Current installed-release evidence remains in [Build status](docs/BUILD-STATUS.md).
 
 Standing rules apply only to this Juno subtree; see [AGENTS.md](AGENTS.md). Run `bash scripts/check-source-only.sh --all` for the scoped source audit.
 

@@ -52,7 +52,8 @@ def main():
                     CFBundleVersion=str(RELEASE['build']), JunoReleaseVersion=RELEASE['version'], LSMinimumSystemVersion='13.5', NSHighResolutionCapable=True,
                     NSAppTransportSecurity={'NSAllowsLocalNetworking':True}, JunoProjectRoot=str(ROOT))
         (contents/'Info.plist').write_bytes(plistlib.dumps(info))
-        subprocess.run(['codesign','--force','--sign','-',str(bundle)], check=True)
+        from sign_app import sign
+        sign(bundle)
         if DEST.exists():
             shutil.rmtree(DEST)
         shutil.move(str(bundle), str(DEST))

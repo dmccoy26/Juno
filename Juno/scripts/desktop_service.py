@@ -55,6 +55,7 @@ def main():
     actor_id = None
     host_manager = None
     worker_manager = None
+    cli_bridge = None
     try:
         subprocess.run([sys.executable, str(ROOT / 'scripts/dev_database.py'), 'start'],
                        check=True, stdout=sys.stderr)
@@ -146,9 +147,15 @@ def main():
             try: host_manager.set_enabled(True)
             except Exception: host_manager.error = 'Shared hosting could not restart. Check the network host screen.'
         server = uvicorn.Server(uvicorn.Config(app, access_log=False, log_level='warning', proxy_headers=False))
+        try:
+            from juno.cli_bridge import Bridge
+            cli_bridge = Bridge(state, port, token)
+        except Exception:
+            print('Private CLI transport unavailable; existing Juno service is retained.', file=sys.stderr)
         print(json.dumps({'url': f'http://{host}:{port}', 'token': token}), flush=True)
         server.run(sockets=[listener])
     finally:
+        if cli_bridge is not None: cli_bridge.close()
         if worker_manager is not None: worker_manager.close()
         if host_manager is not None: host_manager.close()
         if engine is not None and actor_id is not None:

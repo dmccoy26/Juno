@@ -50,6 +50,25 @@ if CommandLine.arguments.count > 2 {
     var corrupt=ConnectionSecrets.query(other);corrupt[kSecValueData as String]=Data("invalid vault".utf8)
     precondition(SecItemAdd(corrupt as CFDictionary,nil)==errSecSuccess)
     do { _=try ConnectionSecrets.read(service:other,account:"read",legacy:{fatalError("Corrupt vault fell back")});fatalError("Corruption accepted") } catch is APIProblem {}
+    func oldKey(_ service:String,_ account:String) -> String { try! JSONEncoder().encode([service,account]).base64EncodedString() }
+    let aliasService=prefix+".aliases.beacon"
+    defer { SecItemDelete(ConnectionSecrets.query(aliasService) as CFDictionary) }
+    let origin="http://127.0.0.1:12108"
+    var envelope=ConnectionSecrets.Envelope()
+    for (account, bytes) in [(origin+"/",data),(origin+"//retained-issues",Data("retained-only".utf8))] {
+        let key=oldKey(aliasService,account);envelope.migrated.insert(key);envelope.entries[key]=bytes
+    }
+    let tombstone=oldKey(aliasService,"https://forgotten.example/");envelope.migrated.insert(tombstone)
+    var aliasQuery=ConnectionSecrets.query(aliasService);aliasQuery[kSecValueData as String]=try JSONEncoder().encode(envelope)
+    precondition(SecItemAdd(aliasQuery as CFDictionary,nil)==errSecSuccess)
+    ConnectionSecrets.clearCache()
+    precondition(tryRead(service:aliasService,account:origin,legacy:{fatalError("Root alias fell back to legacy")})==data)
+    precondition(tryRead(service:aliasService,account:origin+"/retained-issues",legacy:{fatalError("Retained alias fell back to legacy")})==Data("retained-only".utf8))
+    precondition(tryRead(service:aliasService,account:"https://forgotten.example",legacy:{fatalError("Tombstone resurrected")})==nil)
+    var writeReads=0
+    precondition(tryRead(service:aliasService,account:origin+"/managed-write",legacy:{writeReads += 1; return nil})==nil)
+    precondition(writeReads==1)
+    print("PASS root/retained aliases reuse the vault, tombstones survive, write scope stays separate")
     print("PASS one-vault migration, cache reuse, separate scopes, persistence, lock-cache reset, forget tombstones, denial retry and corruption protection")
 }
 '''

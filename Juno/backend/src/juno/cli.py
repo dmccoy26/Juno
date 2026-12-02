@@ -11,6 +11,7 @@ import sys
 import tomllib
 from urllib import error, parse, request
 from uuid import UUID
+from .cli_bridge import BridgeError, exchange
 
 
 class CLIError(Exception):
@@ -118,8 +119,6 @@ def main(argv=None):
     send.add_argument('--allow-write', action='store_true', help='Required acknowledgment that chat may change saved state.')
     send.add_argument('--meeting-mode', action='store_true')
     args = parser.parse_args(argv)
-    if not args.connection:
-        parser.error('--connection is required. The CLI never provisions or discovers credentials.')
     method, body = 'GET', None
     paths = {'status': '/health', 'sources': '/v1/integrations', 'tasks': '/v1/taskdock',
              'routines': '/v1/recurring', 'conversations': '/v1/conversations'}
@@ -140,12 +139,15 @@ def main(argv=None):
     else:
         path = paths[args.command]
     try:
-        url, token = connection(args.connection)
-        result = call(url, token, method, path, body, args.timeout)
+        if args.connection:
+            url, token = connection(args.connection)
+            result = call(url, token, method, path, body, args.timeout)
+        else:
+            result = exchange(Path.home() / 'Library/Application Support/Juno/cli/socket', method, path, body, args.timeout)
         # Escaping prevents terminal control sequences in untrusted source text.
         print(json.dumps(result, ensure_ascii=True, indent=2))
         return 0
-    except CLIError as exc:
+    except (CLIError, BridgeError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
 

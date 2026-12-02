@@ -39,7 +39,7 @@ class ChairsDraftTests(daily.DailyBriefTests):
         with self.factory() as session:
             session.add(IntegrationSnapshot(owner_id=self.actor.owner_id, kind='smartsheet', origin='Fictional archive', fetched_at=cutoff,
                 details={'active':True, 'completion_archive':{'sheet_id':'1001', 'completion_date_column':'Closed'}},
-                items=[{'id':'closure-fixture', 'title':'Flextight fictional lamp', 'archive_completed_on':'2030-01-09', 'provider_ids':{'sheet_id':'1001'}}]))
+                items=[{'id':'closure-fixture', 'title':'Flextight fictional lamp', 'archive_completed_on':'2030-01-09', 'provider_ids':{'sheet_id':'1001'}}, {'id':'undated-fixture','title':'Flextight undated repair','notes':'Status: Completed\nModified: 2030-01-09T18:00:00Z','provider_ids':{'sheet_id':'1001'}}]))
             session.commit()
         with patch('juno.chairs_report.now', return_value=cutoff):
             original = self.client.post(path + '/prepare', json={}).json()
@@ -47,6 +47,9 @@ class ChairsDraftTests(daily.DailyBriefTests):
             packet = self.client.get(endpoint + '/evidence?recipient=visu').json()
             ids = [item['id'] for item in packet['items']]
             self.assertIn('archive:1001:closure-fixture', ids)
+            undated=next(item for item in packet['items'] if item['id']=='archive:1001:undated-fixture')
+            self.assertEqual(undated['state'],'last_update')
+            self.assertIn('completion date unknown',undated['text'])
             self.assertFalse(any('dean-only' in identity for identity in ids))
             payload = {'recipient':'visu','expected_revision':original['revision'], 'token':packet['token'], 'selected_ids':['archive:1001:closure-fixture']}
             preview = self.client.post(endpoint + '/preview', json=payload)

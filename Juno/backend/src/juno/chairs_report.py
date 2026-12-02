@@ -192,9 +192,9 @@ def build_report(session, owner, week, unavailable, audience=None, *, choices=No
     updates = []
     source = archive_source(session, owner) if audience else None
     if source and source.details.get('active') is not False:
-        archive_id = source.details['completion_archive']['sheet_id']
+        archive_sheet_id = source.details['completion_archive']['sheet_id']
         for item in source.items:
-            if (item.get('provider_ids', {}).get('sheet_id') != archive_id or item.get('archive_completed_on')
+            if (item.get('provider_ids', {}).get('sheet_id') != archive_sheet_id or item.get('archive_completed_on')
                     or field(item, 'Status').casefold() != 'completed' or not archive_matches(item)):
                 continue
             modified = field(item, 'Modified')

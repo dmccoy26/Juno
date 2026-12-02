@@ -161,6 +161,13 @@ def install(app,db,device,lock_owner,factory,writer_factory=Writer):
         conn=configured(session,actor,value)
         rows=session.scalars(select(RecurringRoutine).where(RecurringRoutine.owner_id==actor.owner_id,RecurringRoutine.status=='active')).all()
         ids=[row.id for row in rows];session.commit();at=now()
+        from .chair_send import process as process_chair_sent
+        chair_result={}
+        _,confirmation_data=saved(session,actor.owner_id)
+        if any(j['status']!='completed' for j in confirmation_data.get('chair_send_confirmations',[])):
+            writer=open_writer(value,conn)
+            try:chair_result=process_chair_sent(factory,actor.owner_id,writer)
+            finally:writer.close()
         for ident in ids:plan_due(factory,actor.owner_id,ident,at);release_deferred(factory,actor.owner_id,ident,at)
         with factory() as work:
             pending=work.scalars(select(RoutineOccurrenceRecord).where(RoutineOccurrenceRecord.owner_id==actor.owner_id,
@@ -184,4 +191,4 @@ def install(app,db,device,lock_owner,factory,writer_factory=Writer):
                 writer.payload=payload;writer.known_task=task_id
                 results.append({'id':ident,'status':deliver(factory,actor.owner_id,ident,writer,at)})
             finally:writer.close()
-        return {'items':results,'notice':'Readback preserves human TaskDock edits. Only due approved occurrences may be created.'}
+        return {'items':results,'chair_completion':chair_result,'notice':'Readback preserves human TaskDock edits. Only due approved occurrences may be created.'}

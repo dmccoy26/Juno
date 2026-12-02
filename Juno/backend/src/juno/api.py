@@ -41,7 +41,7 @@ def view(row):
 def create_app(engine=None, model_factory=LocalModel, taskdock_factory=TaskDockReader, host_manager=None, provider_transport=None, oauth_manager=None, worker_manager=None):
     engine = engine if engine is not None else engine_for()
     factory = sessions(engine)
-    app = FastAPI(title="Juno companion service", version="0.2.33")
+    app = FastAPI(title="Juno companion service", version="0.2.38")
     from fastapi.exceptions import RequestValidationError
     from fastapi.responses import JSONResponse
     @app.exception_handler(RequestValidationError)

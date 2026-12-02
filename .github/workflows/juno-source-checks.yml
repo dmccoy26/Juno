@@ -21,4 +21,4 @@ jobs:
           python-version: '3.12'
       - name: Test isolated CLI without providers or services
         working-directory: Juno
-        run: PYTHONPATH=backend/src python3 -m unittest discover -s backend/tests -p test_cli.py -v
+        run: PYTHONPATH=backend/src python3 -m unittest discover -s backend/tests -p 'test_cli*.py' -v

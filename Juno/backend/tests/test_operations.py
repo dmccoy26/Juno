@@ -200,7 +200,12 @@ class OperationsTests(planning_tests.PlanningTests):
         for bad in ('javascript:alert(1)','//evil.invalid/a','https://evil.invalid/a','/path\\escape','/path\n'):
             self.assertIsNone(relative_link(bad))
         feed['rows'][0]['decision_authority']='guessed policy'
-        with self.assertRaises(IntegrationError):beacon_feed(feed)
+        rows,_=beacon_feed(feed)
+        self.assertEqual(rows[0]['decision_authority'],'unknown')
+        self.assertEqual(rows[0]['decision_context'],'guessed policy')
+        for invalid in ('',5000, 'x'*501):
+            feed['rows'][0]['decision_authority']=invalid
+            with self.assertRaises(IntegrationError):beacon_feed(feed)
 
     def test_reviewed_link_removal_invalidates_model_context_and_is_revision_fenced(self):
         from juno.companion import context_for,refs_current

@@ -1546,7 +1546,16 @@ extension JunoStore {
         routineDeliveryBusy=true;defer { routineDeliveryBusy=false }
         do {
             guard let token=try await credentialWork({try TaskDockKeychain.read(origin+"/managed-write-v2")}) else { return }
-            _ = try await localRequest("/v1/recurring/tick",method:"POST",body:["base_url":origin,"token":token])
+            let response = try await localRequest("/v1/recurring/tick",method:"POST",body:["base_url":origin,"token":token])
+            if let result = try? JSONSerialization.jsonObject(with:response) as? [String:Any],
+               let completion = result["chair_completion"] as? [String:Any], (completion["completed"] as? Int ?? 0) > 0 {
+                let current = try await decode(TaskDockState.self,"/v1/taskdock")
+                if let snapshot = current.snapshot,
+                   let reader = try await credentialWork({try TaskDockKeychain.read(snapshot.origin)}) {
+                    let fresh = try await decode(TaskDockRefresh.self,"/v1/taskdock/refresh",method:"POST",body:["base_url":snapshot.origin,"token":reader,"expected_snapshot_id":snapshot.id])
+                    if fresh.review_required { routineDeliveryNotice="Chair-email completion was checked. Review the TaskDock connection before replacing its saved copy."; return }
+                }
+            }
             routineDeliveryNotice="Managed routines checked " + sourceReadDate(ISO8601DateFormatter().string(from:Date())) + ". Review each routine’s history for task receipts and follow-up states."
             routineDeliveryRevision += 1
         } catch {

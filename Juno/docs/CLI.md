@@ -1,9 +1,12 @@
 # Juno command line
 
-The source CLI talks to an **already running** Juno API. It does not launch,
+The CLI talks to an **already running** Juno API. On the work Mac, `juno` defaults to the running native host’s private same-user socket. The service keeps its current credential in memory; no token file, extra Keychain entry, owner or paired device is created. The socket directory is mode 700 and the socket is mode 600, with peer-user checks on both sides.
+
+The packaged launcher is installed at `/usr/local/bin/juno` as a link to the signed app’s bundled launcher. It uses Juno’s bundled Python in isolated mode, without inheriting Python module paths or needing developer tools. Existing unrelated launchers at that path are not overwritten. `juno status`, `juno tasks`, `juno routines`, `juno sources` and saved-report commands use that socket by default. The native work-host app must be running; the CLI never launches it.
+
+For a separately configured development or HTTPS service, the optional `--connection PATH` mode remains available. It does not launch,
 stop, install or migrate Juno, discover credentials, access Keychain, change
-pairing or write directly to a database. This source increment is not installed
-into the work Mac app.
+pairing or write directly to a database. Installation acceptance for 0.2.38 is recorded in the handoff.
 
 Run `scripts/juno --help` from the Juno folder. Installing the backend package
 also exposes the `juno` console command, alongside the separate existing
@@ -17,11 +20,7 @@ embedded URL credentials, redirects and unverified remote HTTP are refused.
 HTTPS uses normal certificate verification. HTTP is permitted only for
 localhost or a loopback IP. Proxy environment variables are ignored.
 
-This first CLI does **not** silently reuse the desktop's rotating service token
-or provision a new device. A development/service operator must supply a valid
-existing API credential for the intended owner. Native Keychain enrollment for
-the CLI is a separate design decision. An Air's existing pairing is never used
-or replaced by the CLI.
+The default work-host transport reuses the desktop’s current authenticated session inside the host without exporting its token. Explicit-file mode requires an existing authorized credential for the intended owner. A paired Air client does not host this local API; its pairing is not reused, changed or replaced by the CLI.
 
 Read commands print JSON to stdout:
 
@@ -64,6 +63,6 @@ records: keep any redirected output in an authorized private location.
 Verification (no service or real data needed):
 
 ```sh
-PYTHONPATH=backend/src python3 -m unittest discover -s backend/tests -p test_cli.py -v
+PYTHONPATH=backend/src python3 -m unittest discover -s backend/tests -p 'test_cli*.py' -v
 scripts/juno --help
 ```

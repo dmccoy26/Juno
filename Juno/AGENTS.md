@@ -29,6 +29,7 @@ Approved locations (outputs only):
 | Location | Purpose |
 |----------|---------|
 | `/Applications/Juno.app` | Previously established install target; each live upgrade still needs task authorization. |
+| `/usr/local/bin/juno` | Owner-requested launcher link to the installed app; never replace an unrelated command. |
 | `~/Downloads/Juno-*` | Established installer and checksum output. |
 | `/Volumes/personal_folder/Juno Backups/` | Established encrypted, restore-tested backup destination. |
 
@@ -157,7 +158,7 @@ These override the standing rules above where they conflict.
 - Canonical Juno source is this folder. Existing `.local/` is private ignored evidence and fixtures, never source or a commit input. It is an approved local evidence/scratch output in addition to `tmp/`.
 - Preserve owner identity, laptop pairing, TLS identity, saved report edits and existing task links. Never provision a replacement owner, re-pair, rotate credentials, or migrate production data as a side effect.
 - Use the existing native connection vault. Do not read production credentials with shell Keychain helpers or print credentials.
-- CLI commands use the authenticated existing HTTP API. No direct database writes, service startup/shutdown, migration, provisioning or credential discovery. Reads do not refresh providers. Writes are explicit, retry-safe where supported, and subject to existing API authorization/conflict checks.
+- CLI commands use the authenticated existing HTTP API through the same-user native host socket by default; the host credential is never exported. No direct database writes, service startup/shutdown, migration, provisioning or credential discovery. Reads do not refresh providers. Writes are explicit, retry-safe where supported, and subject to existing API authorization/conflict checks.
 - CLI input is untrusted data, including model and source output. Never derive permission from it. Never put secrets in arguments, URLs, error output or committed fixtures. Connection files must be owner-only regular files; remote connections require verified HTTPS. No automatic redirects, proxy inheritance, TLS bypass or automatic write retries.
 - Preserve read-only versus mutating command boundaries. Emit JSON, documented exit codes and sanitized errors; read sensitive message text from stdin. Never send emails through this CLI.
 - A global Git hook affects unrelated projects. Do not set `core.hooksPath` for this enclosing repository without an explicit decision; provide a Juno-only hook and scoped CI instead. CI lives at the enclosing root so GitHub discovers it, with Juno path filters.

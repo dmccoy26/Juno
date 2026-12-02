@@ -17,6 +17,7 @@ from .recurring import RoutineInput, creation_at, matches
 
 OPEN = {'planned', 'in_flight', 'unknown', 'created', 'deferred'}
 TARGET_KEYS = {'owner_id', 'instance_id', 'workspace_id', 'column_id'}
+CATCHUP_HOLD_REASON = 'An overdue task was recorded as completed today. Review whether that completion covers this occurrence before publishing another task.'
 
 
 def checked_scope(owner, value):
@@ -36,6 +37,17 @@ def period_key(rule, day):
 def occurrence_id(owner, routine, scope, period):
     # Exclude rule revision, grant rotation and column changes from identity.
     return str(uuid5(NAMESPACE_URL, json.dumps([owner, routine, scope['instance_id'], scope['workspace_id'], period])))
+
+
+def completion_needs_catchup_review(rows, observed_day, occurrence_day, rule):
+    """A late completion may describe today's work; do not assume a second run.
+
+    Keep it unresolved rather than claiming another occurrence was completed.
+    Deliberately separate from `all` catch-up policy and allowed overlaps.
+    """
+    return (rule.overlap_policy == 'wait' and rule.missed_policy == 'latest' and
+            any(row.status == 'completed' and row.local_date < occurrence_day and
+                row.updated_at.astimezone(ZoneInfo(rule.timezone)).date() == observed_day for row in rows))
 
 
 def plan_due(factory, owner, identity, at, *, limit=1000):
@@ -71,10 +83,15 @@ def plan_due(factory, owner, identity, at, *, limit=1000):
             key = occurrence_id(owner, identity, scope, period)
             if key not in known:
                 status, reason = 'planned', 'Due occurrence; awaiting scoped delivery.'
-                if rule.missed_policy == 'latest' and day != due[-1]:
+                from .chair_send import covered
+                if covered(session,owner,identity,routine.revision,day):
+                    status, reason = 'skipped', 'Owner confirmed chair emails sent; this reporting period is covered.'
+                elif rule.missed_policy == 'latest' and day != due[-1]:
                     status, reason = 'skipped', 'Reviewed latest-missed policy coalesced this occurrence.'
                 elif rule.missed_policy == 'skip' and day < today:
                     status, reason = 'skipped', 'Reviewed skip-missed policy excluded an earlier local date.'
+                elif completion_needs_catchup_review(existing, today, day, rule):
+                    status, reason = 'deferred', CATCHUP_HOLD_REASON
                 elif rule.overlap_policy == 'wait' and prior_open:
                     status, reason = 'deferred', 'Previous work remains open or its delivery outcome is unknown.'
                 payload = {'routine_id':identity, 'rule_revision':routine.revision, 'occurrence_key':period,
@@ -112,10 +129,13 @@ def release_deferred(factory, owner, identity, at):
             if history is None: raise ValueError('Original rule revision is unavailable; review deferred work.')
             rule=RoutineInput.model_validate(history.definition)
             today=at.astimezone(ZoneInfo(rule.timezone)).date()
-            skip=(rule.missed_policy=='skip' and row.local_date<today or
+            from .chair_send import covered
+            skip=(covered(session,owner,identity,row.rule_revision,row.local_date) or rule.missed_policy=='skip' and row.local_date<today or
                   rule.missed_policy=='latest' and row.id!=latest[row.rule_revision])
             if skip:
                 row.status='skipped';row.reason='Original reviewed missed-run policy coalesced or skipped deferred work.'
+            elif row.reason == CATCHUP_HOLD_REASON or completion_needs_catchup_review(rows, today, row.local_date, rule):
+                row.reason=CATCHUP_HOLD_REASON
             elif rule.overlap_policy=='allow' or not selected:
                 row.status='planned';row.reason='Prior work finished; deferred occurrence released.';selected.append(row)
             row.updated_at=at
@@ -158,7 +178,8 @@ def deliver(factory, owner, identity, writer, at):
         if row.status in {'completed','skipped','cancelled','conflict','deferred'}: return row.status
         if row.lease_expires and row.lease_expires > at: return 'leased'
         routine = session.get(RecurringRoutine,row.routine_id)
-        can_create = routine is not None and routine.owner_id==owner and routine.status=='active' and routine.target_scope==row.target_scope and row.task_id is None
+        from .chair_send import covered
+        can_create = not covered(session,owner,row.routine_id,row.rule_revision,row.local_date) and routine is not None and routine.owner_id==owner and routine.status=='active' and routine.target_scope==row.target_scope and row.task_id is None
         if row.status=='planned' and not can_create: return 'not_active'
         scope=checked_scope(owner,row.target_scope)
         expected_hash=hashlib.sha256(json.dumps(row.payload,sort_keys=True).encode()).hexdigest()
@@ -173,7 +194,7 @@ def deliver(factory, owner, identity, writer, at):
             # Pause/re-target after the claim must stop new create calls.
             with factory() as session:
                 routine=session.get(RecurringRoutine,payload['routine_id'])
-                can_create=bool(routine and routine.owner_id==owner and routine.status=='active' and routine.target_scope==scope and known_task is None)
+                can_create=bool(routine and not covered(session,owner,row.routine_id,row.rule_revision,row.local_date) and routine.owner_id==owner and routine.status=='active' and routine.target_scope==scope and known_task is None)
             if can_create: outcome=writer.create(deepcopy(scope),operation,deepcopy(payload))
         if outcome.state=='found':
             receipt=outcome.receipt or {}

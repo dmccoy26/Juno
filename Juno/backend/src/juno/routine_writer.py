@@ -101,3 +101,23 @@ class Writer:
             preview_id=result['preview_id']
         remote=self.request('POST','/tasks',{'preview_id':preview_id})
         return self.checked(remote,scope,operation,payload['routine_id'],payload['occurrence_key']) or Lookup('pending')
+
+    def complete_chair(self,scope,task,routine,period):
+        if any(scope[k]!=self.info[k] for k in ('instance_id','workspace_id','column_id')):
+            raise PermissionError('Chair completion target differs from the approved scope.')
+        if routine not in self.info.get('chair_completion_routines',[]):
+            raise PermissionError('Approve completion for this chair-email routine in TaskDock.')
+        path='/tasks/'+quote(task,safe='')
+        current=self.request('GET',path)
+        fields=current.get('saved_fields',{})
+        if (current.get('task_id')!=task or current.get('owner_id')!=self.info['owner_id'] or current.get('column_id')!=scope['column_id']
+            or fields.get('instance_id')!=scope['instance_id'] or fields.get('workspace_id')!=scope['workspace_id']
+            or fields.get('routine_id')!=routine or fields.get('occurrence_key')!=period):
+            raise WriteConflict('Managed task identity changed; review instead of completing another task.')
+        if current.get('deleted'):raise WriteConflict('The linked task was removed; it will not be recreated.')
+        body={'instance_id':scope['instance_id'],'workspace_id':scope['workspace_id'],'routine_id':routine,
+              'occurrence_key':period,'expected_version':current.get('current',{}).get('version',current.get('revision'))}
+        result=self.request('POST',path+'/complete-chair-emails',body)
+        if result.get('task_id')!=task or result.get('saved_fields')!=fields or result.get('completed') is not True:
+            raise WriteConflict('TaskDock did not verify the exact linked task completion.')
+        return result

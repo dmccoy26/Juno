@@ -210,10 +210,11 @@ extension JunoStore {
                 let requestID = retry?.request_id ?? (pendingText == text ? pendingID : nil) ?? UUID().uuidString
                 UserDefaults.standard.set(requestID, forKey: "pendingTurn." + id)
                 UserDefaults.standard.set(text, forKey: "pendingText." + id)
-                _ = try await decode(ChatMessage.self, "/v1/conversations/\(id)/messages", method: "POST", body: ["text": text, "request_id": requestID, "meeting_mode": mode])
+                let reply = try await decode(ChatMessage.self, "/v1/conversations/\(id)/messages", method: "POST", body: ["text": text, "request_id": requestID, "meeting_mode": mode])
                 UserDefaults.standard.removeObject(forKey: "pendingTurn." + id)
                 UserDefaults.standard.removeObject(forKey: "pendingText." + id)
                 if retry == nil { chatDraft = ""; UserDefaults.standard.removeObject(forKey: "chatDraft." + id); UserDefaults.standard.removeObject(forKey: "chatDraft.new") }
+                if reply.model_name == "Juno chair-email confirmation" { await checkManagedRoutines() }
                 try await loadMessages(id); try await loadConversations()
             } catch {
                 chatIssue = (error as? APIProblem)?.message ?? "The reply was interrupted. Refresh before retrying so the same message is not sent twice."

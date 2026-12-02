@@ -201,13 +201,22 @@ def beacon_feed(feed):
                 if not isinstance(value,str) or not value.strip() or len(value)>500:raise IntegrationError('Invalid Beacon record reference.')
                 metadata[key]=value
         choices={'issue_state':{'unknown','acknowledged','open','resolved'},
-                 'verification_state':{'unknown','pending','failed','verified_recovered'},
+                 'verification_state':{'unknown','pending','failed','verified_recovered','not_required'},
                  'service_impact':{'unknown','none','degraded','unavailable'},
                  'decision_authority':{'unknown','none','department_lead'}}
         for key,allowed in choices.items():
             if key in row:
-                if not isinstance(row[key],str) or row[key] not in allowed:raise IntegrationError('Invalid Beacon operational state.')
-                metadata[key]=row[key]
+                value=row[key]
+                if key=='decision_authority' and isinstance(value,str) and value.strip() and len(value)<=500 and value not in allowed:
+                    # Beacon's administrative closure context is evidence, never a grant
+                    # of decision-making authority or proof of equipment recovery.
+                    metadata['decision_context']=bounded_text(value,500)
+                    metadata[key]='unknown'
+                else:
+                    if not isinstance(value,str) or value not in allowed:raise IntegrationError('Invalid Beacon operational state.')
+                    metadata[key]=value
+        if metadata.get('verification_state')=='not_required' and (metadata.get('issue_state')!='resolved' or row.get('verification_record') is not None):
+            raise IntegrationError('Administrative Beacon closure must be resolved and cannot claim a verified recovery record.')
         if 'verification_record' in row:
             proof=row['verification_record']
             keys={'record_id','asset_id','actor_id','observed_at','method'}

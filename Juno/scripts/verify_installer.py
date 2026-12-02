@@ -25,6 +25,8 @@ def check_payload(app):
     assert info.get('JunoPackaged') is True
     assert 'JunoProjectRoot' not in info
     resources = app/'Contents/Resources'
+    run(resources/'app/scripts/juno','--help')
+    run(resources/'app/scripts/juno','--version')
     for asset in ('Juno.icns', 'JunoLogo.png', 'JunoLogoDark.png'):
         assert (resources/asset).is_file(), 'Missing bundled brand asset: ' + asset
     for asset in ('index.html','app.js','style.css'):
@@ -53,6 +55,10 @@ def check_payload(app):
             dep = line.strip().split(' (')[0]
             assert not dep.startswith(('/opt/', '/Users/', '/usr/local/', '/Library/Frameworks/')), 'External dynamic dependency: '+dep
     run('codesign','--verify','--deep','--strict',app)
+    signing=json.loads((Path(__file__).resolve().parents[1]/'packaging/signing.json').read_text())
+    identity=signing['identity_sha1']
+    requirement=f'=identifier "{info["CFBundleIdentifier"]}" and certificate leaf = H"{identity}"'
+    run('codesign','--verify','-R',requirement,app)
     return len(binaries)
 
 
@@ -124,11 +130,17 @@ import juno.providers.readers
 assert Path(juno.providers.readers.__file__).resolve().is_relative_to(Path(sys.argv[2]).resolve())
 original_connect=socket.socket.connect
 def isolated_connect(sock,address):
+    if sock.family == socket.AF_UNIX and isinstance(address,str) and Path(address).resolve().is_relative_to(Path(sys.argv[1]).resolve().parents[1]/'tmp'):
+        return original_connect(sock,address)
     if isinstance(address,tuple) and address[0] in ('127.0.0.1','::1'):
         return original_connect(sock,address)
     raise AssertionError('External network is forbidden in packaged fixtures')
 socket.socket.connect=isolated_connect
 from test_providers import ProviderReaderTests,OAuthTests,ProviderAPITests
+from test_integrations import ReaderTests,IntegrationAPITests
+from test_chair_send import ChairSendParsingTests,ChairSendWorkflowTests
+from test_cli import CLITests
+from test_cli_bridge import BridgeTests
 from test_planning import PlanningTests
 from test_daily_brief import DailyBriefTests
 from test_planning_continuity import ContinuityTests
@@ -153,7 +165,7 @@ from test_companion import CompanionTests
 from test_staff_absence import AbsenceParsingTests, AbsenceChatTests
 import juno.planning
 assert Path(juno.planning.__file__).resolve().is_relative_to(Path(sys.argv[2]).resolve())
-suite=unittest.TestSuite([unittest.defaultTestLoader.loadTestsFromTestCase(c) for c in (ProviderReaderTests,OAuthTests,ProviderAPITests,PlanningTests,DailyBriefTests,ContinuityTests,ScheduleTests,MemoryTests,TaskDockTests,TaskDockAPITests,SharingTests,WorkerTests,WorkerHostTests,LocalModelOutputTests,OperationsTests,RoutineCalendarTests,RoutineAPITests,PurchasingParseTests,PurchasingAPITests,ChairsDraftTests,ChairCompositionScopeTests,CompanionTests,RoutineDeliveryTests,PurchaseAssetTests,RequestReviewTests,PurchasingExportTests,WorkSupportTests,AbsenceParsingTests,AbsenceChatTests)])
+suite=unittest.TestSuite([unittest.defaultTestLoader.loadTestsFromTestCase(c) for c in (CLITests,BridgeTests,ChairSendParsingTests,ChairSendWorkflowTests,ReaderTests,IntegrationAPITests,ProviderReaderTests,OAuthTests,ProviderAPITests,PlanningTests,DailyBriefTests,ContinuityTests,ScheduleTests,MemoryTests,TaskDockTests,TaskDockAPITests,SharingTests,WorkerTests,WorkerHostTests,LocalModelOutputTests,OperationsTests,RoutineCalendarTests,RoutineAPITests,PurchasingParseTests,PurchasingAPITests,ChairsDraftTests,ChairCompositionScopeTests,CompanionTests,RoutineDeliveryTests,PurchaseAssetTests,RequestReviewTests,PurchasingExportTests,WorkSupportTests,AbsenceParsingTests,AbsenceChatTests)])
 result=unittest.TextTestRunner(verbosity=0).run(suite)
 sys.exit(0 if result.wasSuccessful() and not result.skipped else 1)
 """
@@ -277,7 +289,7 @@ def verify_shared_host(url, token, state):
 
 def verify(package, report):
     checks=[]
-    with tempfile.TemporaryDirectory(prefix='juno-verify-', dir='/tmp') as temporary:
+    with tempfile.TemporaryDirectory(prefix='juno-verify-', dir=Path(__file__).resolve().parents[1]/'tmp') as temporary:
         root=Path(temporary)
         expanded=root/'expanded'
         run('pkgutil','--expand-full',package,expanded)
