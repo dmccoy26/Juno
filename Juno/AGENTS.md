@@ -150,6 +150,8 @@ A passing source check only means no blocked files or obvious secrets were found
 If a request is ambiguous and a wrong guess would waste real work, ask one clear question first. Report limitations (no network, can't run the app, missing permission) right away. Keep summaries short.
 
 ## 21. Project-specific rules
+Repository layout: the Git root is intentionally /Users/dmccoy/Ai, and this project lives in Juno/. The root .gitignore ignores everything except /.gitignore, /README.md, /.github/, and /Juno/. Never change that file to admit other folders. Never run `git add -A` or `git add .` from /Users/dmccoy/Ai. The CI workflow lives in /Users/dmccoy/Ai/.github/workflows/.
+
 These override the standing rules above where they conflict.
 - These rules apply only to the Juno subtree. The enclosing Git root also holds unrelated projects; do not impose Juno policies on them or create a separate checkout/repository.
 - Canonical Juno source is this folder. Existing `.local/` is private ignored evidence and fixtures, never source or a commit input. It is an approved local evidence/scratch output in addition to `tmp/`.

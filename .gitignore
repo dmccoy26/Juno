@@ -1,0 +1,7 @@
+# Juno's Git repository is rooted at /Users/dmccoy/Ai, but only these items belong to Juno.
+# Everything else in this folder (other projects, scratch files) is ignored so it can never be committed here.
+/*
+!/.gitignore
+!/README.md
+!/.github/
+!/Juno/
