@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# check-source-only.sh — version 6 (2026-12-02)
+# check-source-only.sh — version 7 (2026-12-02)
 # Blocks non-source files, oversized files, and likely secrets.
 # Usage: check-source-only.sh [--all] [--repo-wide] [SCOPE_DIR ...]
 #   Pre-commit mode (default): checks STAGED files and STAGED content.
@@ -9,7 +9,12 @@
 #     of the Git root (e.g. Juno inside /Users/dmccoy/Ai), the check is limited to <project>
 #     by default, so sibling folders are never scanned. --repo-wide turns that off.
 # Fails closed: if files can't be listed or read, the check fails.
+# Binary files are scanned too: they can't skip secret checks, and example files must be plain text.
 # Exceptions: reviewed path globs in .source-allowlist (one per line, # for comments).
+#   In pre-commit mode the STAGED allowlist is used, so uncommitted exceptions never approve a commit.
+#   Entries must name specific paths: no leading "*", no "**", and no bare patterns like "*.zip".
+#   A commit that changes an allowlist is blocked unless SOURCE_ALLOWLIST_REVIEWED=1 is set
+#   for that commit, after the owner has reviewed the change.
 #   A plain glob exempts a path from the artifact and size checks (content is still scanned).
 #   A "secret:" prefixed glob exempts a path from token-pattern checks (e.g. fake test tokens).
 #   Private keys and the empty-value rule for example files can never be allowlisted.
@@ -85,23 +90,41 @@ TOKEN_RULES=(
   'Hard-coded credential|(api[_-]?key|secret|token|passw(or)?d)["'"'"']?[[:space:]]*[:=][[:space:]]*["'"'"'][^"'"'"'[:space:]]{8,}["'"'"']'
 )
 
-# Load allowlists (repo root, then each scope folder with its globs prefixed)
-ALLOW=(); ALLOW_SECRET=()
-load_allowlist() { # $1=file $2=prefix
-  [ -e "$1" ] || return 0
-  [ -r "$1" ] || { echo "ERROR: $1 exists but can't be read."; exit 2; }
-  local line
+# Load allowlists (repo root, then each scope folder with its globs prefixed).
+# Pre-commit mode reads the STAGED version; --all reads the checked-out version.
+ALLOW=(); ALLOW_SECRET=(); ALLOWLIST_FILES=()
+load_allowlist() { # $1=path from Git root $2=prefix
+  local src="$WORK/allow.$RANDOM" line n=0 entry
+  ALLOWLIST_FILES+=("$1")
+  if [ "$MODE" = "staged" ]; then
+    if git cat-file -e ":$1" 2>/dev/null; then
+      git show ":$1" > "$src" 2>/dev/null || { echo "ERROR: can't read staged $1."; exit 2; }
+    else
+      [ -e "$1" ] && echo "NOTE: $1 isn't staged or committed, so its exceptions are ignored." >&2
+      return 0
+    fi
+  else
+    [ -e "$1" ] || return 0
+    cat -- "$1" > "$src" 2>/dev/null || { echo "ERROR: $1 exists but can't be read."; exit 2; }
+  fi
   while IFS= read -r line || [ -n "$line" ]; do
+    n=$((n+1))
     line="${line%%#*}"; line="${line%"${line##*[![:space:]]}"}"; line="${line#"${line%%[![:space:]]*}"}"
     [ -z "$line" ] && continue
-    case "$line" in
-      secret:*) ALLOW_SECRET+=("$2${line#secret:}") ;;
-      *)        ALLOW+=("$2$line") ;;
+    entry="${line#secret:}"
+    case "$entry" in
+      ""|\**|*\*\**|/*|*..*) echo "ERROR: $1 line $n is too broad or invalid. Name a specific path."; exit 2 ;;
     esac
-  done < "$1"
+    case "$entry" in
+      */*) : ;;
+      *\**|*\?*|*\[*) echo "ERROR: $1 line $n is too broad (a bare pattern matches anywhere). Include the folder."; exit 2 ;;
+    esac
+    case "$line" in
+      secret:*) ALLOW_SECRET+=("$2$entry") ;;
+      *)        ALLOW+=("$2$entry") ;;
+    esac
+  done < "$src"
 }
-load_allowlist ".source-allowlist" ""
-for sc in "${SCOPES[@]+"${SCOPES[@]}"}"; do load_allowlist "$sc/.source-allowlist" "$sc/"; done
 
 matches_any() { # $1=path, rest=globs
   local p="$1"; shift; local g
@@ -135,8 +158,18 @@ scan() { # $1=pattern $2=file [$3=i for case-insensitive]; prints line numbers; 
   return 0
 }
 
+load_allowlist ".source-allowlist" ""
+for sc in "${SCOPES[@]+"${SCOPES[@]}"}"; do load_allowlist "$sc/.source-allowlist" "$sc/"; done
+
 C="$WORK/content"
 while IFS= read -r -d '' f; do
+  # A changed allowlist needs the owner's review before it can be committed
+  if [ "$MODE" = "staged" ] && [ "${SOURCE_ALLOWLIST_REVIEWED:-0}" != "1" ]; then
+    for af in "${ALLOWLIST_FILES[@]}"; do
+      [ "$f" = "$af" ] && report "$f" "allowlist changed — needs owner review (then commit with SOURCE_ALLOWLIST_REVIEWED=1)"
+    done
+  fi
+
   # Get the exact content being checked, once (fail closed on read errors)
   if [ "$MODE" = "staged" ]; then
     git show ":$f" > "$C" 2>/dev/null || { report "$f" "could not read staged content"; continue; }
@@ -159,13 +192,20 @@ while IFS= read -r -d '' f; do
     if [ "${sz:-0}" -gt "$MAX_BYTES" ]; then report "$f" "over 5 MB"; continue; fi
   fi
 
-  # Binary content (NUL byte in the first 8 KB): check for private keys anywhere, then skip
+  # Binary content (NUL byte in the first 8 KB): still scanned in full for secrets
   a=$(head -c 8000 "$C" | wc -c); b=$(head -c 8000 "$C" | LC_ALL=C tr -d '\000' | wc -c)
   if [ "$a" -ne "$b" ]; then
+    [ $placeholder -eq 1 ] && { report "$f" "example file must be plain text"; continue; }
     LC_ALL=C grep -aqE -- "$PRIVATE_KEY" "$C" 2>/dev/null; rc=$?
     [ $rc -gt 1 ] && { report "$f" "could not scan content"; continue; }
     [ $rc -eq 0 ] && report "$f (binary file)" "private key — value not shown"
-    [ $placeholder -eq 1 ] && report "$f" "binary example configuration"
+    matches_any "$f" "${ALLOW_SECRET[@]+"${ALLOW_SECRET[@]}"}" && continue
+    for rule in "${TOKEN_RULES[@]}"; do
+      name="${rule%%|*}"; pat="${rule#*|}"
+      LC_ALL=C grep -aqiE -- "$pat" "$C" 2>/dev/null; rc=$?
+      [ $rc -gt 1 ] && { report "$f" "could not scan content"; break; }
+      [ $rc -eq 0 ] && report "$f (binary file)" "possible $name — value not shown"
+    done
     continue
   fi
 

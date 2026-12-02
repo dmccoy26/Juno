@@ -31,6 +31,9 @@ class SourceCheckerTests(unittest.TestCase):
             if rename:git('mv',*rename)
             if corrupt:(lab/'.git/index').write_bytes(b'broken index')
             env=os.environ.copy()
+            if '.source-allowlist' in files:
+                # Owner-reviewed synthetic exceptions in this disposable index only.
+                env['SOURCE_ALLOWLIST_REVIEWED']='1'
             if unreadable:(lab/'sample.txt').chmod(0)
             if broken_grep:
                 folder=lab/'fake-bin';folder.mkdir();path=folder/'grep'
@@ -68,8 +71,9 @@ class SourceCheckerTests(unittest.TestCase):
             check('excepted nonempty example',{'.env.example':'API_KEY=fictional','.source-allowlist':'secret:.env.example'},False)
             check('excepted empty example',{'.env.example':'# Explanation\nAPI_KEY=\n','.source-allowlist':'secret:.env.example'},True)
             check('binary private key',{'sample.bin':b'\0'+pk.encode(),'.source-allowlist':'secret:sample.bin'},False)
+            check('binary token',{'sample.bin':b'\0'+sk.encode()},False)
             check('binary example cannot be excepted',{'.env.example':b'\0API_KEY=value','.source-allowlist':'secret:.env.example'},False)
-            self.assertEqual(len(results),18)
+            self.assertEqual(len(results),19)
         finally:
             shutil.rmtree(lab)
 
