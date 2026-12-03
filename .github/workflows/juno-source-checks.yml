@@ -1,18 +1,23 @@
 name: Juno source checks
 on:
-  push:
-    paths: ['Juno/**', '.github/workflows/juno-source-checks.yml']
-  pull_request:
-    paths: ['Juno/**', '.github/workflows/juno-source-checks.yml']
+  workflow_dispatch:
+    inputs:
+      approved_ci_usage:
+        description: 'Owner approved this CI run and any paid minutes it may consume'
+        required: true
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   source-only:
+    if: ${{ inputs.approved_ci_usage == true }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: bash Juno/scripts/check-source-only.sh --all
   cli-test:
+    if: ${{ inputs.approved_ci_usage == true }}
     # This gate tests Python transport logic, not native arm64 binaries.
     # Pin macOS while avoiding the arm64 capacity queue that cancelled this job.
     runs-on: macos-15-intel
