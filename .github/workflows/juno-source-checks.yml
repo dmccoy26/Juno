@@ -13,7 +13,9 @@ jobs:
       - uses: actions/checkout@v4
       - run: bash Juno/scripts/check-source-only.sh --all
   cli-test:
-    runs-on: macos-latest
+    # This gate tests Python transport logic, not native arm64 binaries.
+    # Pin macOS while avoiding the arm64 capacity queue that cancelled this job.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
